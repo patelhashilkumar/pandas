@@ -1319,3 +1319,40 @@ def test_merge_multiindex_with_tuple_valued_level():
         index=expected_idx,
     )
     tm.assert_frame_equal(result, expected)
+
+
+@pytest.mark.parametrize("sort", [True, False])
+@pytest.mark.parametrize(
+    "keys, dtype",
+    [
+        (["x", None, "y"], object),
+        (["x", None, "y"], "str"),
+        ([1.0, np.nan, 2.0], "float64"),
+        ([1, None, 2], "Int64"),
+        pytest.param([1, None, 2], "int64[pyarrow]", marks=td.skip_if_no("pyarrow")),
+    ],
+)
+def test_join_multiindex_missing_value_in_level(keys, dtype, sort):
+    # GH#73401 groupby(dropna=False) stores the missing value in the level itself
+    keys = pd.Series(keys, dtype=dtype)
+    right = pd.DataFrame({"a": keys[:2], "b": 1, "value": [10, 99]})
+    right = right.groupby(["a", "b"], dropna=False).sum()
+    left = pd.DataFrame({"a": keys, "b": 1})
+
+    result = left.join(right, on=["a", "b"], sort=sort)
+    expected = left.assign(value=[10, 99, np.nan])
+    if sort:
+        expected = expected.iloc[[0, 2, 1]]
+    tm.assert_frame_equal(result, expected)
+
+
+@pytest.mark.parametrize("sort", [True, False])
+def test_join_multiindex_all_missing_level(sort):
+    # GH#73401 a level without values used to raise IndexError with sort=True
+    right = pd.DataFrame({"a": [np.nan], "b": [1], "value": [10]})
+    right = right.set_index(["a", "b"])
+    left = pd.DataFrame({"a": [1.0, np.nan], "b": 1})
+
+    result = left.join(right, on=["a", "b"], sort=sort)
+    expected = left.assign(value=[np.nan, 10])
+    tm.assert_frame_equal(result, expected)

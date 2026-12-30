@@ -2779,11 +2779,12 @@ def _get_multiindex_indexer(
     )
     zipped = zip(*mapped, strict=True)
     rcodes, lcodes, shape = (list(x) for x in zipped)
-    if sort:
-        rcodes = list(map(np.take, rcodes, index.codes))
-    else:
-        i8copy = lambda a: a.astype("i8", subok=False)
-        rcodes = list(map(i8copy, index.codes))
+    # GH#73401 translate index.codes to the labels from _factorize_keys; the two
+    # can differ if a level contains a missing value
+    rcodes = [
+        algos.take_nd(labels, codes, fill_value=-1)
+        for labels, codes in zip(rcodes, index.codes, strict=True)
+    ]
 
     # fix right labels if there were any nulls
     for i, join_key in enumerate(join_keys):
